@@ -814,14 +814,10 @@ function OrderAppInner() {
     return () => clearTimeout(timer);
   }, [cart, toko?.id, cartLoaded]);
   const [orders, setOrders] = useState([]);
-  const [regForm, setRegForm] = useState({ email: "", password: "", nama: "", alamat: "", telp: "", jenisBayar: "Transfer", tempo: "0", provinsi: "", provinsiId: "", kota: "", kotaId: "", kecamatan: "", kecamatanId: "", kelurahan: "", kodePos: "", namaOwner: "", tanggalLahir: "", jenisUsaha: "", kodeSales: "" });
+  const [regForm, setRegForm] = useState({ username: "", password: "", nama: "", alamat: "", telp: "", jenisBayar: "Transfer", tempo: "0", provinsi: "", provinsiId: "", kota: "", kotaId: "", kecamatan: "", kecamatanId: "", kelurahan: "", kodePos: "", namaOwner: "", tanggalLahir: "", jenisUsaha: "", kodeSales: "" });
   const [regSubmitted, setRegSubmitted] = useState(false);
   const [regError, setRegError] = useState("");
   const [regLoading, setRegLoading] = useState(false);
-  const [regStep, setRegStep] = useState("form"); // "form" | "otp"
-  const [regOtpKode, setRegOtpKode] = useState("");
-  const [regAuthSementara, setRegAuthSementara] = useState(null); // simpan hasil signUp sementara sambil tunggu verifikasi OTP
-  const [regSalesIdSementara, setRegSalesIdSementara] = useState(null); // sales_id yang ditemukan dari kodeSales (kalau diisi), dipakai saat insert clients setelah OTP
   const [useAltAddress, setUseAltAddress] = useState(false);
   const [editingAlt, setEditingAlt] = useState(false);
   const [altAddress, setAltAddress] = useState({
@@ -1105,12 +1101,17 @@ function OrderAppInner() {
   async function handleLogin() {
     setLoginError("");
     if (!loginForm.email.trim() || !loginForm.password) {
-      setLoginError("Isi dulu email dan password-nya.");
+      setLoginError("Isi dulu username/email dan password-nya.");
       return;
     }
     setLoggingIn(true);
     try {
-      const auth = await supabaseSignIn(loginForm.email.trim(), loginForm.password);
+      // Akun lama pakai email sungguhan (login apa adanya). Akun baru
+      // (daftar pakai username) - konstruksi ulang email buatan yang sama
+      // seperti saat daftar, supaya bisa dicocokkan ke Supabase Auth.
+      const input = loginForm.email.trim();
+      const emailUntukLogin = input.includes("@") ? input : `${input.toLowerCase()}@tokouser.internal`;
+      const auth = await supabaseSignIn(emailUntukLogin, loginForm.password);
       const ok = await loadTokoAndEnterApp(auth.user.id, auth.access_token, auth.user.email, auth.refresh_token);
       if (!ok) clearSession();
     } catch (e) {
@@ -1701,11 +1702,18 @@ function OrderAppInner() {
   // dulu, BELUM insert ke tabel clients (belum masuk antrian approval Owner).
   async function submitRegistration() {
     setRegError("");
+    if (!regForm.username.trim()) {
+      setRegError("Isi dulu username-nya.");
+      return;
+    }
+    if (/[^a-zA-Z0-9_.]/.test(regForm.username.trim())) {
+      setRegError("Username cuma boleh huruf, angka, titik, dan garis bawah (tanpa spasi/simbol lain).");
+      return;
+    }
     setRegLoading(true);
     try {
-      // Kalau Kode Sales diisi, cek dulu valid atau tidak SEBELUM lanjut ke
-      // OTP - supaya kalau salah ketik, user langsung tahu dari awal, tidak
-      // perlu tunggu sampai verifikasi email selesai baru ketahuan salah.
+      // Kalau Kode Sales diisi, cek dulu valid atau tidak sebelum lanjut,
+      // supaya kalau salah ketik, user langsung tahu dari awal.
       let salesIdDitemukan = null;
       if (regForm.kodeSales.trim()) {
         const salesRows = await supabaseFetch(`sales?select=id&kode=eq.${encodeURIComponent(regForm.kodeSales.trim())}`);
@@ -1714,54 +1722,20 @@ function OrderAppInner() {
         }
         salesIdDitemukan = salesRows[0].id;
       }
-      setRegSalesIdSementara(salesIdDitemukan);
 
-      const auth = await supabaseSignUp(regForm.email.trim(), regForm.password);
-      setRegAuthSementara(auth);
+      // Supabase Auth tetap butuh format email secara teknis - username
+      // yang diisi toko "dibungkus" jadi email buatan internal (tidak
+      // pernah dipakai kirim email sungguhan, cuma identifier). Wajib
+      // konfirmasi email SUDAH DIMATIKAN di pengaturan project Supabase,
+      // jadi akun langsung aktif tanpa perlu OTP sama sekali.
+      const emailSintetis = `${regForm.username.trim().toLowerCase()}@tokouser.internal`;
+      const auth = await supabaseSignUp(emailSintetis, regForm.password);
 
-      const res = await fetch(`${SUPABASE_URL}/auth/v1/otp`, {
-        method: "POST",
-        headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
-        body: JSON.stringify({ email: regForm.email.trim(), create_user: false }),
-      });
-      const text = await res.text();
-      let data = {};
-      try { data = text ? JSON.parse(text) : {}; } catch (e) {}
-      if (!res.ok) throw new Error(data.msg || data.error_description || `Gagal kirim kode verifikasi (status ${res.status}).`);
-
-      setRegStep("otp");
-    } catch (e) {
-      setRegError(e.message || "Gagal daftar. Coba lagi.");
-    }
-    setRegLoading(false);
-  }
-
-  // TAHAP 2 - verifikasi kode OTP yang dimasukkan, kalau BENAR baru insert
-  // ke tabel clients (status pending, masuk ke Owner buat di-approve).
-  async function verifikasiOtpRegistrasi() {
-    if (!regOtpKode.trim()) {
-      setRegError("Masukkan dulu kode yang dikirim ke email Anda.");
-      return;
-    }
-    setRegError("");
-    setRegLoading(true);
-    try {
-      const res = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {
-        method: "POST",
-        headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
-        body: JSON.stringify({ email: regForm.email.trim(), token: regOtpKode.trim(), type: "email" }),
-      });
-      const text = await res.text();
-      let data = {};
-      try { data = text ? JSON.parse(text) : {}; } catch (e) {}
-      if (!res.ok) throw new Error(data.msg || data.error_description || "Kode salah atau sudah kedaluwarsa.");
-
-      const auth = regAuthSementara;
       await supabaseFetch("clients", {
         method: "POST",
         body: JSON.stringify({
           id: auth.user.id, // samakan dengan akun Supabase Auth-nya
-          email: regForm.email.trim(),
+          email: emailSintetis,
           nama: regForm.nama,
           alamat: `${regForm.alamat}, ${regForm.kelurahan}, ${regForm.kecamatan}, ${regForm.kota}, ${regForm.provinsi} ${regForm.kodePos}`,
           telp: regForm.telp,
@@ -1772,13 +1746,13 @@ function OrderAppInner() {
           tanggal_lahir: regForm.tanggalLahir || null,
           jenis_usaha: regForm.jenisUsaha || null,
           status: "pending",
-          sales_id: regSalesIdSementara,
+          sales_id: salesIdDitemukan,
           // kode TIDAK diisi -> otomatis dibuatkan nomor berikutnya oleh database
         }),
       }, auth.access_token);
       setRegSubmitted(true);
     } catch (e) {
-      setRegError(e.message || "Gagal verifikasi. Coba lagi.");
+      setRegError(e.message || "Gagal daftar. Coba lagi.");
     }
     setRegLoading(false);
   }
@@ -1921,9 +1895,7 @@ function OrderAppInner() {
           regForm={regForm} setRegForm={setRegForm}
           submitted={regSubmitted} onSubmit={submitRegistration}
           error={regError} loading={regLoading}
-          regStep={regStep} regOtpKode={regOtpKode} setRegOtpKode={setRegOtpKode}
-          onVerifikasiOtp={verifikasiOtpRegistrasi}
-          onBack={() => { setScreen("login"); setRegSubmitted(false); setRegError(""); setRegStep("form"); setRegOtpKode(""); setRegForm({ email: "", password: "", nama: "", alamat: "", telp: "", jenisBayar: "Transfer", tempo: "0", provinsi: "", provinsiId: "", kota: "", kotaId: "", kecamatan: "", kecamatanId: "", kelurahan: "", kodePos: "" }); }}
+          onBack={() => { setScreen("login"); setRegSubmitted(false); setRegError(""); setRegForm({ username: "", password: "", nama: "", alamat: "", telp: "", jenisBayar: "Transfer", tempo: "0", provinsi: "", provinsiId: "", kota: "", kotaId: "", kecamatan: "", kecamatanId: "", kelurahan: "", kodePos: "", namaOwner: "", tanggalLahir: "", jenisUsaha: "", kodeSales: "" }); }}
         />
       )}
 
@@ -2310,18 +2282,18 @@ function LoginScreen({ form, setForm, loginError, onLogin, loading, onGoRegister
           Pesan dan Kirim<br />Orderan tanpa ribet.
         </h1>
         <p style={{ color: "#9CA0A6", fontSize: 14, marginTop: 10, lineHeight: 1.5 }}>
-          Masuk pakai email untuk lihat katalog dan kirim orderan.
+          Masuk pakai username (atau email untuk akun lama) untuk lihat katalog dan kirim orderan.
         </p>
       </div>
 
       <label style={{ color: "#9CA0A6", fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8, display: "block" }}>
-        Email
+        Username / Email
       </label>
       <input
-        type="email"
+        type="text"
         value={form.email}
         onChange={(e) => setForm({ ...form, email: e.target.value })}
-        placeholder="toko@contoh.com"
+        placeholder="Username Anda"
         style={{ width: "100%", padding: "14px 16px", borderRadius: 12, border: "none", fontSize: 15, fontWeight: 500, marginBottom: 12, outline: "none", background: "#F7F5F1", color: "#24272B" }}
       />
       <label style={{ color: "#9CA0A6", fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8, display: "block" }}>
@@ -2608,7 +2580,7 @@ function PilihTokoScreen({ salesInfo, daftarToko, token, onPilih, loading, onLog
 // ============================================================
 // REGISTRASI TOKO BARU
 // ============================================================
-function RegisterScreen({ regForm, setRegForm, submitted, onSubmit, onBack, error, loading, regStep, regOtpKode, setRegOtpKode, onVerifikasiOtp }) {
+function RegisterScreen({ regForm, setRegForm, submitted, onSubmit, onBack, error, loading }) {
   const [provinces, setProvinces] = useState([]);
   const [regencies, setRegencies] = useState([]);
   const [districts, setDistricts] = useState([]);
@@ -2652,35 +2624,6 @@ function RegisterScreen({ regForm, setRegForm, submitted, onSubmit, onBack, erro
       .catch(() => setVillages(FALLBACK_WILAYAH.villages[regForm.kecamatanId] || []));
   }, [regForm.kecamatanId]);
 
-  if (regStep === "otp" && !submitted) {
-    return (
-      <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 32, textAlign: "center" }}>
-        <div style={{ width: 72, height: 72, borderRadius: "50%", background: "#D8E9E6", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 24 }}>
-          <MessageCircle size={34} color="#24272B" />
-        </div>
-        <h2 className="disp" style={{ fontSize: 24, fontWeight: 700, color: "#24272B", margin: "0 0 10px" }}>Verifikasi Email</h2>
-        <p style={{ color: "#6B6F75", fontSize: 13.5, lineHeight: 1.6, maxWidth: 300, marginBottom: 20 }}>
-          Kode verifikasi sudah dikirim ke <strong>{regForm.email}</strong>. Masukkan kodenya di bawah ini.
-        </p>
-        <input
-          value={regOtpKode} onChange={(e) => setRegOtpKode(e.target.value)}
-          placeholder="Kode dari email" inputMode="numeric"
-          style={{ width: "100%", maxWidth: 280, padding: "13px 16px", borderRadius: 10, border: "1.5px solid #E4E1DA", fontSize: 18, textAlign: "center", letterSpacing: 4, marginBottom: 12 }}
-        />
-        {error && <p style={{ fontSize: 12, color: "#C0392B", margin: "0 0 12px", maxWidth: 300 }}>{error}</p>}
-        <button
-          onClick={onVerifikasiOtp} disabled={loading}
-          style={{ width: "100%", maxWidth: 280, padding: "14px", borderRadius: 12, border: "none", background: "#24272B", color: "#fff", fontWeight: 600, fontSize: 14, marginBottom: 10 }}
-        >
-          {loading ? "Memverifikasi..." : "Verifikasi"}
-        </button>
-        <button onClick={onSubmit} disabled={loading} style={{ background: "none", border: "none", color: "#6B6F75", fontSize: 12.5, textDecoration: "underline" }}>
-          Kirim Ulang Kode
-        </button>
-      </div>
-    );
-  }
-
   if (submitted) {
     return (
       <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 32, textAlign: "center" }}>
@@ -2689,7 +2632,7 @@ function RegisterScreen({ regForm, setRegForm, submitted, onSubmit, onBack, erro
         </div>
         <h2 className="disp" style={{ fontSize: 26, fontWeight: 700, color: "#24272B", margin: "0 0 10px" }}>Menunggu persetujuan</h2>
         <p style={{ color: "#6B6F75", fontSize: 14, lineHeight: 1.6, maxWidth: 300 }}>
-          Pendaftaran toko <strong>{regForm.nama}</strong> sudah dikirim ke Owner. Anda akan dihubungi begitu disetujui dan bisa login pakai email yang tadi didaftarkan.
+          Pendaftaran toko <strong>{regForm.nama}</strong> sudah dikirim ke Owner. Anda akan dihubungi begitu disetujui dan bisa login pakai username yang tadi didaftarkan.
         </p>
         <button onClick={onBack} style={{ marginTop: 28, padding: "14px 28px", borderRadius: 12, border: "none", background: "#24272B", color: "#fff", fontWeight: 600, fontSize: 14 }}>
           Kembali ke Login
@@ -2699,7 +2642,7 @@ function RegisterScreen({ regForm, setRegForm, submitted, onSubmit, onBack, erro
   }
 
   const set = (k) => (e) => setRegForm({ ...regForm, [k]: e.target.value });
-  const canSubmit = regForm.email && regForm.password && regForm.password.length >= 6 && regForm.nama && regForm.alamat && regForm.telp && regForm.provinsi && regForm.kota && regForm.kecamatan && regForm.kelurahan;
+  const canSubmit = regForm.username && regForm.password && regForm.password.length >= 6 && regForm.nama && regForm.alamat && regForm.telp && regForm.provinsi && regForm.kota && regForm.kecamatan && regForm.kelurahan;
 
   function selectProvinsi(name) {
     const found = provinces.find((p) => p.name === name);
@@ -2738,7 +2681,7 @@ function RegisterScreen({ regForm, setRegForm, submitted, onSubmit, onBack, erro
         </div>
       )}
 
-      <Field label="Email"><input type="email" value={regForm.email} onChange={set("email")} placeholder="toko@contoh.com" style={inputStyle} /></Field>
+      <Field label="Username"><input type="text" value={regForm.username} onChange={set("username")} placeholder="Buat username - dipakai untuk login nanti" style={inputStyle} /></Field>
       <Field label="Password"><input type="password" value={regForm.password} onChange={set("password")} placeholder="Minimal 6 karakter" style={inputStyle} /></Field>
       <Field label="Nama Toko"><input value={regForm.nama} onChange={set("nama")} placeholder="Toko Jaya Sentosa" style={inputStyle} /></Field>
       <Field label="Alamat (Jalan, No. Rumah)"><textarea value={regForm.alamat} onChange={set("alamat")} placeholder="Jl. Contoh No. 1" rows={2} style={{ ...inputStyle, resize: "none" }} /></Field>
