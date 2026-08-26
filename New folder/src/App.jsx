@@ -834,7 +834,11 @@ function OrderAppInner() {
   // punya toko sendiri), karena ongkirnya beda. Kalau bukan dropship,
   // tetap pakai punya toko sendiri seperti biasa.
   const provinsiUntukHarga = (useAltAddress && altAddress.provinsi) ? altAddress.provinsi : (toko?.provinsi || "");
-  const kotaUntukHarga = (useAltAddress && altAddress.kota) ? altAddress.kota : (toko?.kota || "");
+  // kota_acuan_harga (kalau diisi Owner) dipakai KHUSUS buat cari harga -
+  // BUKAN buat alamat pengiriman (itu tetap pakai toko.kota asli, lihat
+  // kotaTujuan di bawah). Berguna kalau 1 toko spesifik mau ikut harga
+  // kota lain tanpa mengubah alamat sungguhannya.
+  const kotaUntukHarga = (useAltAddress && altAddress.kota) ? altAddress.kota : (toko?.kota_acuan_harga || toko?.kota || "");
 
   // Produk dengan harga yang SUDAH disesuaikan otomatis sesuai kota/provinsi
   // aktif - prioritas: harga KOTA dulu (paling spesifik) kalau ada, baru
