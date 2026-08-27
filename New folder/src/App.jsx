@@ -897,11 +897,9 @@ function OrderAppInner() {
   const kotaTujuan = useAltAddress && altAddress.kota ? altAddress.kota : toko?.kota;
   const isLuarPekanbaru = !!(kotaTujuan && !kotaTujuan.trim().toLowerCase().includes("pekanbaru"));
 
-  // COD cuma boleh dipilih kalau tujuan pengiriman di Pekanbaru - kalau
-  // alamat berubah jadi luar kota, otomatis balik ke transfer
-  useEffect(() => {
-    if (isLuarPekanbaru && metodeBayar === "cod") setMetodeBayar("transfer");
-  }, [isLuarPekanbaru]);
+  // COD sekarang tersedia untuk seluruh Indonesia (tidak lagi dibatasi
+  // cuma Pekanbaru) - jadi tidak perlu lagi maksa balik ke transfer di
+  // sini.
   const itemBelumMinimalOrder = Object.entries(cart)
     .filter(([kode]) => checkedItems[kode] !== false)
     .map(([kode, qty]) => {
@@ -3323,12 +3321,6 @@ function CartScreen({ toko, useAltAddress, setUseAltAddress, editingAlt, setEdit
               <Field label="Kode Pos">
                 <input value={altAddress.kodePos} onChange={setAlt("kodePos")} placeholder="Isi manual, misal 28292" style={inputStyle} inputMode="numeric" maxLength={5} />
               </Field>
-              {altAddress.kota && !altAddress.kota.trim().toLowerCase().includes("pekanbaru") && (
-                <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#FFFBF0", color: "#8A6A1A", padding: "9px 12px", borderRadius: 9, fontSize: 11.5, fontWeight: 600, marginBottom: 14 }}>
-                  <AlertCircle size={14} style={{ flexShrink: 0 }} />
-                  Kota ini di luar Pekanbaru - metode pembayaran otomatis Transfer (COD tidak tersedia).
-                </div>
-              )}
               <div style={{ display: "flex", gap: 10, marginTop: 4 }}>
                 <button
                   onClick={() => { setUseAltAddress(false); setEditingAlt(false); setAltAddress({ nama: "", telp: "", alamat: "", provinsi: "", provinsiId: "", kota: "", kotaId: "", kecamatan: "", kecamatanId: "", kelurahan: "", kodePos: "" }); }}
@@ -3486,25 +3478,23 @@ function CartScreen({ toko, useAltAddress, setUseAltAddress, editingAlt, setEdit
           </div>
         )}
 
-        {!isLuarPekanbaru && (
-          <div style={{ marginBottom: 12 }}>
-            <p style={{ fontSize: 11.5, fontWeight: 700, color: "#6B6F75", margin: "0 0 8px", textTransform: "uppercase" }}>Metode Pembayaran</p>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button
-                onClick={() => setMetodeBayar("transfer")}
-                style={{ flex: 1, padding: "10px", borderRadius: 10, border: metodeBayar === "transfer" ? "1.5px solid #E8A426" : "1.5px solid #E4E1DA", background: metodeBayar === "transfer" ? "#FBF0D9" : "#fff", fontSize: 13, fontWeight: 700, color: "#24272B" }}
-              >
-                Transfer
-              </button>
-              <button
-                onClick={() => setMetodeBayar("cod")}
-                style={{ flex: 1, padding: "10px", borderRadius: 10, border: metodeBayar === "cod" ? "1.5px solid #E8A426" : "1.5px solid #E4E1DA", background: metodeBayar === "cod" ? "#FBF0D9" : "#fff", fontSize: 13, fontWeight: 700, color: "#24272B" }}
-              >
-                COD (Bayar di Tempat)
-              </button>
-            </div>
+        <div style={{ marginBottom: 12 }}>
+          <p style={{ fontSize: 11.5, fontWeight: 700, color: "#6B6F75", margin: "0 0 8px", textTransform: "uppercase" }}>Metode Pembayaran</p>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              onClick={() => setMetodeBayar("transfer")}
+              style={{ flex: 1, padding: "10px", borderRadius: 10, border: metodeBayar === "transfer" ? "1.5px solid #E8A426" : "1.5px solid #E4E1DA", background: metodeBayar === "transfer" ? "#FBF0D9" : "#fff", fontSize: 13, fontWeight: 700, color: "#24272B" }}
+            >
+              Transfer
+            </button>
+            <button
+              onClick={() => setMetodeBayar("cod")}
+              style={{ flex: 1, padding: "10px", borderRadius: 10, border: metodeBayar === "cod" ? "1.5px solid #E8A426" : "1.5px solid #E4E1DA", background: metodeBayar === "cod" ? "#FBF0D9" : "#fff", fontSize: 13, fontWeight: 700, color: "#24272B" }}
+            >
+              COD (Bayar di Tempat)
+            </button>
           </div>
-        )}
+        </div>
 
         <button
           onClick={onCheckout}
