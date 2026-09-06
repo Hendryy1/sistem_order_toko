@@ -3493,7 +3493,18 @@ function CartScreen({ toko, useAltAddress, setUseAltAddress, editingAlt, setEdit
             >
               COD (Bayar di Tempat)
             </button>
+            <button
+              onClick={() => setMetodeBayar("tempo")}
+              style={{ flex: 1, padding: "10px", borderRadius: 10, border: metodeBayar === "tempo" ? "1.5px solid #E8A426" : "1.5px solid #E4E1DA", background: metodeBayar === "tempo" ? "#FBF0D9" : "#fff", fontSize: 13, fontWeight: 700, color: "#24272B" }}
+            >
+              Tempo 30 Hari
+            </button>
           </div>
+          {metodeBayar === "tempo" && (
+            <p style={{ fontSize: 11.5, color: "#8A6A1A", margin: "8px 0 0", lineHeight: 1.5 }}>
+              Barang dikirim dulu, pembayaran jatuh tempo 30 hari sejak pesanan disetujui.
+            </p>
+          )}
         </div>
 
         <button
@@ -3869,6 +3880,9 @@ function HistoryScreen({ orders, onBack, toko }) {
                 {o.metodeBayar === "cod" && (
                   <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 999, background: "#FBF0D9", color: "#8A6A1A", verticalAlign: "middle" }}>COD</span>
                 )}
+                {o.metodeBayar === "tempo" && (
+                  <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 999, background: "#FBF0D9", color: "#8A6A1A", verticalAlign: "middle" }}>TEMPO 30 HARI</span>
+                )}
               </span>
               <span style={{ fontSize: 11, fontWeight: 700, color: isCancelled ? "#C0392B" : "#B8860B", background: isCancelled ? "#FBEAEA" : "#FBF0D9", padding: "4px 10px", borderRadius: 999 }}>{o.status}</span>
             </div>
@@ -4059,6 +4073,9 @@ function OrderListScreen({ filterKey, toko, orders, onAdvance, onUploadBukti, on
                 {o.metodeBayar === "cod" && (
                   <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 999, background: "#FBF0D9", color: "#8A6A1A", verticalAlign: "middle" }}>COD</span>
                 )}
+                {o.metodeBayar === "tempo" && (
+                  <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 999, background: "#FBF0D9", color: "#8A6A1A", verticalAlign: "middle" }}>TEMPO 30 HARI</span>
+                )}
               </span>
               <span style={{ fontSize: 12, fontWeight: 700, color: "#24272B" }}>{rupiah(o.total)}</span>
             </div>
@@ -4078,6 +4095,8 @@ function OrderListScreen({ filterKey, toko, orders, onAdvance, onUploadBukti, on
             {!o.sudahBayar && (filterKey === "bayar" || filterKey === "pesanan") && (
               o.metodeBayar === "cod" ? (
                 <p style={{ fontSize: 11, color: "#9CA0A6", margin: "4px 0 0" }}>Bayar tunai (COD) setelah barang sampai.</p>
+              ) : o.metodeBayar === "tempo" ? (
+                <p style={{ fontSize: 11, color: "#9CA0A6", margin: "4px 0 0" }}>Tempo 30 hari - tidak perlu upload bukti, bayar sebelum jatuh tempo.</p>
               ) : toko?.jenisBayar === "Transfer" ? (
                 o.buktiTransferUrl ? (
                   <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "9px", background: "#FBF0D9", borderRadius: 9, fontSize: 11.5, color: "#B8860B", fontWeight: 600 }}>
@@ -4094,7 +4113,7 @@ function OrderListScreen({ filterKey, toko, orders, onAdvance, onUploadBukti, on
               )
             )}
             {!o.sudahBayar && filterKey === "bayar" && o.status !== "Dibatalkan"
-              && (o.metodeBayar === "cod" ? o.status === "Menunggu Persetujuan" : !o.buktiTransferUrl) && (
+              && (o.metodeBayar === "cod" || o.metodeBayar === "tempo" ? o.status === "Menunggu Persetujuan" : !o.buktiTransferUrl) && (
               confirmCancelId === o.id ? (
                 <div style={{ marginTop: 8, background: "#FBEAEA", borderRadius: 9, padding: 10 }}>
                   <p style={{ fontSize: 11.5, color: "#C0392B", fontWeight: 600, margin: "0 0 8px" }}>Yakin batalkan pesanan ini?</p>
@@ -4392,6 +4411,9 @@ function OrderDetailModal({ order, onClose, clientId }) {
           )}
           {order.metodeBayar === "cod" && (
             <span style={{ fontSize: 11, fontWeight: 700, color: "#8A6A1A", background: "#FBF0D9", padding: "4px 10px", borderRadius: 999 }}>COD</span>
+          )}
+          {order.metodeBayar === "tempo" && (
+            <span style={{ fontSize: 11, fontWeight: 700, color: "#8A6A1A", background: "#FBF0D9", padding: "4px 10px", borderRadius: 999 }}>TEMPO 30 HARI</span>
           )}
         </div>
 
