@@ -697,6 +697,7 @@ function OrderAppInner() {
   const [dbError, setDbError] = useState("");
   const [hargaProvinsiMap, setHargaProvinsiMap] = useState({}); // { kodeProduk: { provinsi: harga } }
   const [hargaKotaMap, setHargaKotaMap] = useState({}); // { kodeProduk: { kotaDinormalisasi: harga } } - lebih diutamakan dari provinsi
+  const [hargaCashMap, setHargaCashMap] = useState({}); // { kodeProduk: { provinsiDinormalisasi atau "" (default): harga cash } } - untuk bayar Transfer/COD
 
   // Supaya "pekanbaru", "Pekanbaru ", "PEKANBARU" semua dianggap sama -
   // penting karena kota/provinsi di Profil Sales itu teks bebas (bukan
@@ -718,6 +719,21 @@ function OrderAppInner() {
         setHargaKotaMap(map);
       })
       .catch(() => {}); // biarkan kosong (fallback ke provinsi/default) kalau gagal muat
+  }, []);
+
+  useEffect(() => {
+    supabaseFetch("harga_cash_produk?select=provinsi,harga,products(kode)")
+      .then((rows) => {
+        const map = {};
+        rows.forEach((r) => {
+          const kode = r.products?.kode;
+          if (!kode) return;
+          if (!map[kode]) map[kode] = {};
+          map[kode][normalisasiTeksLokasi(r.provinsi)] = r.harga; // "" = harga cash default
+        });
+        setHargaCashMap(map);
+      })
+      .catch(() => {}); // kalau tabel belum ada / gagal muat: semua ikut harga biasa (Kredit)
   }, []);
 
   useEffect(() => {
@@ -844,17 +860,27 @@ function OrderAppInner() {
   // aktif - prioritas: harga KOTA dulu (paling spesifik) kalau ada, baru
   // harga PROVINSI kalau kota tidak diatur, baru harga default produk
   // kalau keduanya tidak diatur.
+  // Pembayaran Transfer / COD = harga CASH (kalau Owner mengisinya): prioritas harga kota
+  // (tetap paling spesifik), lalu Harga Cash provinsi, lalu Harga Cash default, lalu harga
+  // Kredit biasa. Pembayaran Tempo = harga Kredit biasa (alur lama, tidak berubah).
   const productsHargaProvinsi = useMemo(() => {
-    if (!provinsiUntukHarga && !kotaUntukHarga) return products;
+    const pakaiCash = metodeBayar === "transfer" || metodeBayar === "cod";
+    if (!provinsiUntukHarga && !kotaUntukHarga && !pakaiCash) return products;
     const kotaCari = normalisasiTeksLokasi(kotaUntukHarga);
     const provinsiCari = normalisasiTeksLokasi(provinsiUntukHarga);
     return products.map((p) => {
       const hargaKota = hargaKotaMap[p.kode]?.[kotaCari];
       if (hargaKota !== undefined) return { ...p, harga: hargaKota };
+      if (pakaiCash) {
+        const cashProv = provinsiCari ? hargaCashMap[p.kode]?.[provinsiCari] : undefined;
+        if (cashProv !== undefined) return { ...p, harga: Number(cashProv) };
+        const cashDefault = hargaCashMap[p.kode]?.[""];
+        if (cashDefault !== undefined) return { ...p, harga: Number(cashDefault) };
+      }
       const hargaProvinsi = hargaProvinsiMap[p.kode]?.[provinsiCari];
       return hargaProvinsi !== undefined ? { ...p, harga: hargaProvinsi } : p;
     });
-  }, [products, hargaProvinsiMap, hargaKotaMap, provinsiUntukHarga, kotaUntukHarga]);
+  }, [products, hargaProvinsiMap, hargaKotaMap, hargaCashMap, provinsiUntukHarga, kotaUntukHarga, metodeBayar]);
 
   // Alamat tersimpan sekarang disimpan PERMANEN di database (bukan cuma
   // localStorage HP lagi - itu bisa hilang, terutama di Safari/iPhone yang
